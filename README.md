@@ -2,7 +2,7 @@
 
 *Every shot deserves a frame.*
 
-Colophon adds white borders and camera EXIF details to your photos — entirely in the browser. No build step, no dependencies, no uploads: photos are read, framed and exported on your Mac.
+Colophon adds white borders and camera EXIF details to your photos — entirely in your browser. No build step, no dependencies, no uploads: photos are read, framed and exported on your device.
 
 The name comes from publishing: a colophon is the note at the end of a book that records how it was made — the type, the paper, the press. Colophon builds that note from the camera data already inside each photo.
 

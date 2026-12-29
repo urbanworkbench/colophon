@@ -1372,6 +1372,14 @@
   }
 
   function init() {
+    // The native Mac wrapper injects ColophonNative before the page loads, so
+    // its copy can say "this Mac"; the browser edition stays device-neutral.
+    if (window.ColophonNative) {
+      const privacy = $('privacyText');
+      if (privacy) privacy.textContent = '100% on this Mac · nothing uploaded';
+      const fineprint = $('fineprintText');
+      if (fineprint) fineprint.textContent = 'nothing leaves this Mac';
+    }
     syncControlsFromState();
     bindEvents();
     refreshChrome();
