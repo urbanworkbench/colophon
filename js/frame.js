@@ -35,7 +35,8 @@
     tape: { pad: 0.048, font: 0.029, lens: 0.84, meta: 0.78, gap: 0.6, bottom: 0.85, bottomExtra: 0 },
     contact: { pad: 0.058, font: 0.03, lens: 0.86, meta: 0.82, gap: 0.7, bottom: 0.95, bottomExtra: 0 },
     catalogue: { pad: 0.055, font: 0.03, lens: 0.86, meta: 0.82, gap: 0.7, bottom: 0.9, bottomExtra: 0 },
-    backdrop: { pad: 0.045, font: 0.036, lens: 0.86, meta: 0.82, gap: 0.7, bottom: 0.9, bottomExtra: 0 }
+    backdrop: { pad: 0.045, font: 0.036, lens: 0.86, meta: 0.82, gap: 0.7, bottom: 0.9, bottomExtra: 0 },
+    editorial: { pad: 0.02, font: 0.07, lens: 0.86, meta: 0.82, gap: 0.7, bottom: 0.9, bottomExtra: 0 }
   };
 
   const PRESET_LABELS = {
@@ -43,6 +44,7 @@
     polaroid: 'Polaroid',
     gallery: 'Gallery',
     backdrop: 'Backdrop',
+    editorial: 'Editorial',
     taped: 'Taped Label',
     tape: 'Masking Tape',
     contact: 'Contact Sheet',
@@ -50,10 +52,17 @@
   };
 
   // Presets that draw their own card instead of a plain border + text block.
-  const PRESET_KINDS = { backdrop: 'backdrop', taped: 'taped', tape: 'tape', contact: 'contact', catalogue: 'catalogue' };
+  const PRESET_KINDS = {
+    backdrop: 'backdrop',
+    editorial: 'editorial',
+    taped: 'taped',
+    tape: 'tape',
+    contact: 'contact',
+    catalogue: 'catalogue'
+  };
 
   // Presets whose card colour is part of the style itself.
-  const FIXED_BACKGROUNDS = { contact: '#0b0c0f', catalogue: '#f3eee2', backdrop: '#0b0c10' };
+  const FIXED_BACKGROUNDS = { contact: '#0b0c0f', catalogue: '#f3eee2', backdrop: '#0b0c10', editorial: '#0b0c10' };
 
   // Real Polaroid 600 proportions, in millimetres: an 88 × 107 mm card with a
   // 79 × 79 mm square image window, 4.5 mm top and side margins and a 23.5 mm bottom band.
@@ -180,6 +189,8 @@
   // Geometry for a watermark sitting on the photo itself. Frame placements on
   // presets without a caption bar fall back to a photo corner.
   function photoWatermarkFor(layout, opts) {
+    // Editorial uses the watermark as its bottom-right credit line.
+    if (layout.kind === 'editorial' && layout.editorial) return null;
     const image = watermarkImageOf(opts);
     const text = image ? '' : watermarkTextOf(opts);
     if (!image && !text) return null;
@@ -1472,9 +1483,238 @@
     };
   }
 
+  // --- Editorial -------------------------------------------------------------
+
+  function twoDigits(n) {
+    const v = Math.max(0, Math.round(num(n, 0)));
+    return (v < 10 ? '0' : '') + v;
+  }
+
+  function geomEditorial(W, H, lines, opts) {
+    const parts = lines.parts || {};
+    const bs = borderScaleOf(opts);
+    const fsc = clamp(num(opts.fontScale, 1), 0.7, 1.4);
+    const ctx = getMeasureContext();
+    const pad = bs <= 0.001 ? 0 : Math.max(8, Math.round(W * 0.02 * bs));
+    const outW = W + 2 * pad;
+    const outH = H + 2 * pad;
+    const winX = pad;
+    const winY = pad;
+    const unit = Math.min(W, H);
+    const family = FONTS.serif;
+    const sans = FONTS.sans;
+    const ivory = 'rgba(245, 236, 222, 0.96)';
+    const soft = 'rgba(245, 236, 222, 0.82)';
+    const faint = 'rgba(245, 236, 222, 0.68)';
+    const m = unit * 0.058;
+    const labelSize = Math.max(9, unit * 0.0205 * fsc);
+    const availW = Math.max(40, W - 2 * m);
+    const items = [];
+
+    const exposureText = parts.exposureText || '';
+    const dateUpper = parts.dateUpper || '';
+
+    // The headline takes the first field that is available, preferring the
+    // caption like the reference's big title.
+    let titleText = '';
+    let titleKind = '';
+    const titleCandidates = [
+      ['caption', parts.caption],
+      ['place', parts.place],
+      ['camera', parts.camera],
+      ['exposure', exposureText],
+      ['lens', parts.lens],
+      ['date', dateUpper]
+    ];
+    for (const [kind, value] of titleCandidates) {
+      if (value) { titleText = value; titleKind = kind; break; }
+    }
+
+    const count = num(opts.seriesCount, 0);
+    const index = num(opts.seriesIndex, 0);
+    const seriesLabel = count > 1 && index >= 1 ? twoDigits(index) + ' / ' + twoDigits(count) : '';
+
+    // Top corners: the watermark (text or image) on the left in line with the
+    // batch counter on the right. The date fills whichever corner is free and
+    // otherwise joins the small metadata line under the headline.
+    const wmImage = watermarkImageOf(opts);
+    const wmRaw = wmImage ? '' : watermarkTextOf(opts);
+    const wmText = wmRaw ? wmRaw.toUpperCase() : '';
+    const hasMark = !!(wmImage || wmText);
+    const dateTopLeft = !hasMark && !!dateUpper;
+    const dateTopRight = hasMark && !!dateUpper && !seriesLabel;
+    const dateExtra = dateUpper && !dateTopLeft && !dateTopRight ? dateUpper : '';
+
+    const topLabelY = winY + m + labelSize * 0.58;
+    let markImageBox = null;
+    if (wmImage) {
+      let h = unit * 0.058 * fsc;
+      let w = h * (wmImage.width / wmImage.height);
+      const maxW = availW * 0.42;
+      if (w > maxW) {
+        w = maxW;
+        h = w / (wmImage.width / wmImage.height);
+      }
+      markImageBox = { x: winX + m, y: winY + m, w: w, h: h };
+      items.push({ type: 'image', image: wmImage, x: markImageBox.x, y: markImageBox.y, w: w, h: h });
+    } else if (wmText) {
+      items.push({
+        type: 'text', text: wmText, x: winX + m, y: topLabelY, size: labelSize, weight: 600,
+        family: family, color: soft, tracking: labelSize * 0.14, align: 'left'
+      });
+    } else if (dateTopLeft) {
+      items.push({
+        type: 'text', text: dateUpper, x: winX + m, y: topLabelY, size: labelSize, weight: 600,
+        family: family, color: soft, tracking: labelSize * 0.14, align: 'left'
+      });
+    }
+    if (seriesLabel) {
+      items.push({
+        type: 'text', text: seriesLabel, x: winX + W - m, y: topLabelY, size: labelSize, weight: 600,
+        family: family, color: soft, tracking: labelSize * 0.14, align: 'right'
+      });
+    } else if (dateTopRight) {
+      items.push({
+        type: 'text', text: dateUpper, x: winX + W - m, y: topLabelY, size: labelSize, weight: 600,
+        family: family, color: soft, tracking: labelSize * 0.14, align: 'right'
+      });
+    }
+    const headerH = Math.max(labelSize * 1.15, markImageBox ? markImageBox.h : 0);
+
+    // Subtitle under the headline: exposure settings, plus the date if neither
+    // top corner had room for it.
+    const subParts = [];
+    if (exposureText && titleKind !== 'exposure') subParts.push(exposureText);
+    if (dateExtra) subParts.push(parts.date || dateUpper);
+    const subtitle = subParts.join(' · ');
+
+    // Bottom-left: camera and lens together (the camera is left out when it is
+    // already the headline).
+    const bottomLeftParts = [];
+    if (parts.camera && titleKind !== 'camera') bottomLeftParts.push(parts.camera);
+    if (parts.lens && titleKind !== 'lens') bottomLeftParts.push(parts.lens);
+    const bottomLeft = bottomLeftParts.join(' · ').toUpperCase();
+
+    // Bottom-right: location when enabled, or COLOPHON when there is no
+    // watermark brand at the top of the card.
+    let bottomRight = '';
+    if (parts.place && titleKind !== 'place') bottomRight = parts.place.toUpperCase();
+    else if (!hasMark) bottomRight = 'COLOPHON';
+
+    let titleTop = winY + m + headerH + labelSize * 0.95;
+    let titleBottom = titleTop;
+    if (titleText) {
+      let titleSize = unit * 0.082 * fsc;
+      const minSingle = unit * 0.052 * fsc;
+      let titleLines = [titleText];
+      for (let guard = 0; guard < 40; guard++) {
+        const wrapped = wrapText(ctx, titleText, availW, fontString(500, titleSize, family));
+        if (wrapped.length <= 1 || titleSize <= minSingle) {
+          titleLines = wrapped;
+          break;
+        }
+        titleSize *= 0.94;
+      }
+      if (titleLines.length > 3) {
+        ctx.font = fontString(500, titleSize, family);
+        const rest = titleLines.slice(2).join(' ');
+        titleLines = [titleLines[0], titleLines[1], ellipsize(ctx, rest, availW)];
+      }
+      const lineHeight = titleSize * 1.14;
+      titleLines.forEach((part, i) => {
+        items.push({
+          type: 'text', text: part, x: winX + m, y: titleTop + lineHeight * i + lineHeight / 2,
+          size: titleSize, weight: 500, family: family, color: ivory,
+          tracking: titleSize * 0.022, align: 'left'
+        });
+      });
+      titleBottom = titleTop + lineHeight * titleLines.length;
+    } else {
+      titleTop = winY + m + headerH;
+      titleBottom = titleTop;
+    }
+
+    let subtitleBottom = titleBottom;
+    if (subtitle) {
+      const subSize = Math.max(8, labelSize * 0.92);
+      ctx.font = fontString(600, subSize, sans);
+      const shown = ellipsize(ctx, subtitle, availW);
+      const subY = titleBottom + titleSizeGap(titleText, unit, fsc) + subSize * 0.62;
+      items.push({
+        type: 'text', text: shown, x: winX + m, y: subY, size: subSize, weight: 600,
+        family: sans, color: faint, tracking: subSize * 0.03, align: 'left'
+      });
+      subtitleBottom = subY + subSize * 0.62;
+    }
+
+    // Bottom row: camera and lens on the left, location on the right.
+    const bottomBaseY = winY + H - m;
+    const bottomY = bottomBaseY - labelSize * 0.62;
+    let creditWidth = 0;
+    if (bottomRight) {
+      ctx.font = fontString(600, labelSize, family);
+      const shown = ellipsize(ctx, bottomRight, availW * 0.48);
+      items.push({
+        type: 'text', text: shown, x: winX + W - m, y: bottomY, size: labelSize, weight: 600,
+        family: family, color: soft, tracking: labelSize * 0.12, align: 'right'
+      });
+      let tw = 0;
+      for (const ch of shown) tw += ctx.measureText(ch).width + labelSize * 0.12;
+      creditWidth = Math.max(0, tw - labelSize * 0.12);
+    }
+    if (bottomLeft) {
+      const maxLeft = Math.max(30, availW - creditWidth - labelSize * 1.5);
+      ctx.font = fontString(600, labelSize, family);
+      const shown = ellipsize(ctx, bottomLeft, maxLeft);
+      items.push({
+        type: 'text', text: shown, x: winX + m, y: bottomY, size: labelSize, weight: 600,
+        family: family, color: soft, tracking: labelSize * 0.12, align: 'left'
+      });
+    }
+
+    const hasText = items.length > 0;
+    const topText = !!(hasMark || dateTopLeft || dateTopRight || titleText || subtitle);
+    const bottomText = !!(bottomLeft || bottomRight);
+    const headerBottom = winY + m + headerH;
+    const topScrimEnd = topText
+      ? clamp(Math.max(subtitleBottom, headerBottom) + m * 0.85, winY + H * 0.16, winY + H * 0.7)
+      : winY;
+    const bottomRowTop = bottomY - labelSize * 0.75;
+    const bottomScrimStart = bottomText
+      ? clamp(bottomRowTop - m * 1.1, winY + H * 0.52, winY + H * 0.9)
+      : winY + H;
+
+    return {
+      kind: 'editorial',
+      outW: outW,
+      outH: outH,
+      winX: winX,
+      winY: winY,
+      imgW: W,
+      imgH: H,
+      pad: pad,
+      background: FIXED_BACKGROUNDS.editorial,
+      editorial: {
+        items: items,
+        hasText: hasText,
+        topScrimEnd: topScrimEnd,
+        bottomScrimStart: bottomScrimStart,
+        hairline: pad > 0
+      },
+      textLines: []
+    };
+  }
+
+  // Gap between the headline and the small metadata line below it.
+  function titleSizeGap(titleText, unit, fsc) {
+    if (!titleText) return 0;
+    return unit * 0.021 * fsc;
+  }
+
   function customGeom(kind, W, H, lines, opts, maxDataH) {
     if (kind === 'catalogue') return geomCatalogue(W, H, lines, opts, maxDataH);
     if (kind === 'backdrop') return geomBackdrop(W, H, lines, opts);
+    if (kind === 'editorial') return geomEditorial(W, H, lines, opts);
     if (kind === 'taped') return geomTaped(W, H, lines, opts);
     if (kind === 'tape') return geomTape(W, H, lines, opts);
     return geomContact(W, H, lines, opts);
@@ -1533,6 +1773,7 @@
       contact: g.contact || null,
       catalogue: g.catalogue || null,
       backdrop: g.backdrop || null,
+      editorial: g.editorial || null,
       watermark: null,
       photoWatermark: null,
       crop: {
@@ -2052,17 +2293,10 @@
     ctx.restore();
   }
 
-  // Backdrop: a blurred, darkened copy of the photo fills the card, the photo
-  // sits on it with rounded corners and a soft shadow, and the caption rows
-  // below are drawn in white. Maker marks use the same white as the title so
-  // they never disappear into the dark background.
-  function drawBackdrop(ctx, layout, source, srcW, srcH) {
-    const b = layout.backdrop;
-    if (!b) return;
+  // Two downscales of the cropped photo make a soft blur that works in every
+  // browser without relying on canvas filters, stretched to cover the card.
+  function drawBlurredBackdropFill(ctx, layout, source, srcW, srcH) {
     const c = layout.crop;
-
-    // Two downscales of the cropped photo make a soft blur that works in every
-    // browser without relying on canvas filters.
     try {
       const bw = 64;
       const bh = Math.max(8, Math.round(bw * layout.imgH / layout.imgW));
@@ -2100,6 +2334,18 @@
     } catch (err) {
       // Without an offscreen canvas the flat dark background remains.
     }
+  }
+
+  // Backdrop: a blurred, darkened copy of the photo fills the card, the photo
+  // sits on it with rounded corners and a soft shadow, and the caption rows
+  // below are drawn in white. Maker marks use the same white as the title so
+  // they never disappear into the dark background.
+  function drawBackdrop(ctx, layout, source, srcW, srcH) {
+    const b = layout.backdrop;
+    if (!b) return;
+    const c = layout.crop;
+
+    drawBlurredBackdropFill(ctx, layout, source, srcW, srcH);
 
     ctx.save();
     ctx.fillStyle = 'rgba(8, 10, 14, 0.55)';
@@ -2162,6 +2408,87 @@
     if (b.meta) drawTextLine(ctx, b.meta);
   }
 
+  // Editorial: the photo runs to the corners with a headline, a small date or
+  // index row, a metadata line and corner captions laid over soft dark scrims.
+  // With a border above 0% it sits inside a blurred copy of the photo with a
+  // thin hairline frame; at 0% it is full-bleed like the reference post.
+  function drawEditorial(ctx, layout, source, srcW, srcH) {
+    const e = layout.editorial;
+    if (!e) return;
+
+    if (layout.pad > 0) {
+      drawBlurredBackdropFill(ctx, layout, source, srcW, srcH);
+      const cs = ctxScale(ctx);
+      ctx.save();
+      ctx.fillStyle = 'rgba(7, 9, 13, 0.55)';
+      ctx.fillRect(0, 0, layout.outW, layout.outH);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      ctx.shadowBlur = Math.max(6, layout.imgW * 0.02) * cs;
+      ctx.shadowOffsetY = Math.max(2, layout.imgW * 0.008) * cs;
+      ctx.fillStyle = '#07090d';
+      ctx.fillRect(layout.winX, layout.winY, layout.imgW, layout.imgH);
+      ctx.restore();
+    }
+
+    drawPhotoWindow(ctx, layout, source, srcW, srcH);
+
+    if (layout.pad > 0) {
+      const lw = Math.max(1, layout.imgW * 0.0013);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(245, 236, 222, 0.34)';
+      ctx.lineWidth = lw;
+      ctx.strokeRect(layout.winX + lw / 2, layout.winY + lw / 2, layout.imgW - lw, layout.imgH - lw);
+      ctx.restore();
+    }
+
+    if (e.hasText) {
+      // Scrims keep the ivory type readable on bright photographs.
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(layout.winX, layout.winY, layout.imgW, layout.imgH);
+      ctx.clip();
+      if (e.topScrimEnd > layout.winY) {
+        const topGrad = ctx.createLinearGradient(0, layout.winY, 0, e.topScrimEnd);
+        topGrad.addColorStop(0, 'rgba(6, 8, 12, 0.62)');
+        topGrad.addColorStop(0.65, 'rgba(6, 8, 12, 0.26)');
+        topGrad.addColorStop(1, 'rgba(6, 8, 12, 0)');
+        ctx.fillStyle = topGrad;
+        ctx.fillRect(layout.winX, layout.winY, layout.imgW, e.topScrimEnd - layout.winY);
+      }
+      if (e.bottomScrimStart < layout.winY + layout.imgH) {
+        const bottomGrad = ctx.createLinearGradient(0, e.bottomScrimStart, 0, layout.winY + layout.imgH);
+        bottomGrad.addColorStop(0, 'rgba(6, 8, 12, 0)');
+        bottomGrad.addColorStop(0.4, 'rgba(6, 8, 12, 0.34)');
+        bottomGrad.addColorStop(1, 'rgba(6, 8, 12, 0.68)');
+        ctx.fillStyle = bottomGrad;
+        ctx.fillRect(layout.winX, e.bottomScrimStart, layout.imgW, layout.winY + layout.imgH - e.bottomScrimStart);
+      }
+      ctx.restore();
+    }
+
+    const cs = ctxScale(ctx);
+    e.items.forEach((item) => {
+      if (item.type === 'image') {
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        // A soft shadow keeps a light logo readable on bright or misty photos.
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+        ctx.shadowBlur = Math.max(4, item.h * 0.14) * cs;
+        ctx.shadowOffsetY = Math.max(1, item.h * 0.035) * cs;
+        ctx.drawImage(item.image.source, item.x, item.y, item.w, item.h);
+        ctx.restore();
+        return;
+      }
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.50)';
+      ctx.shadowBlur = item.size * 0.22 * cs;
+      ctx.shadowOffsetY = item.size * 0.03 * cs;
+      drawTextLine(ctx, item);
+      ctx.restore();
+    });
+  }
+
   function render(canvas, source, srcW, srcH, lines, options, renderOptions) {
     const ro = renderOptions || {};
     const layout = layoutFrame(srcW, srcH, lines, options, ro.crop);
@@ -2188,6 +2515,8 @@
 
     if (layout.kind === 'backdrop') {
       drawBackdrop(ctx, layout, source, srcW, srcH);
+    } else if (layout.kind === 'editorial') {
+      drawEditorial(ctx, layout, source, srcW, srcH);
     } else {
       drawPhotoWindow(ctx, layout, source, srcW, srcH);
 

@@ -185,6 +185,16 @@
     return Frame.buildLines(summary, Object.assign({}, state.options, { caption: photo.caption }));
   }
 
+  // Options for rendering one photo, including its place in a multi-photo
+  // batch so styles like Editorial can show "03 / 12".
+  function optionsForPhoto(photo) {
+    const index = state.photos.indexOf(photo);
+    return Object.assign({}, state.options, {
+      seriesIndex: index >= 0 ? index + 1 : 0,
+      seriesCount: state.photos.length
+    });
+  }
+
   function cropFor(photo) {
     const c = photo.crop || {};
     return {
@@ -533,7 +543,7 @@
     lastPreview = null;
     try {
       const lines = linesFor(photo);
-      const result = Frame.render(els.canvas, photo.source, photo.width, photo.height, lines, state.options, {
+      const result = Frame.render(els.canvas, photo.source, photo.width, photo.height, lines, optionsForPhoto(photo), {
         maxLongEdge: PREVIEW_LONG_EDGE,
         allowUpscale: true,
         crop: cropFor(photo),
@@ -902,7 +912,7 @@
   async function renderExportBlob(photo) {
     const lines = linesFor(photo);
     const canvas = document.createElement('canvas');
-    const result = Frame.render(canvas, photo.source, photo.width, photo.height, lines, state.options, {
+    const result = Frame.render(canvas, photo.source, photo.width, photo.height, lines, optionsForPhoto(photo), {
       maxLongEdge: sizeLimit(),
       allowUpscale: false,
       crop: cropFor(photo)
